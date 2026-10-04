@@ -4,6 +4,7 @@ import { Transcripts } from './resources/transcripts.js';
 import { Calendar } from './resources/calendar.js';
 import { Mia } from './resources/mia.js';
 import { GoogleLogins, TeamsLogins, Zoom, Storage } from './resources/integrations.js';
+import { ZoomApps, MeetingDirectConnect } from './resources/zoom-rtms.js';
 
 /**
  * The MeetStream client.
@@ -35,6 +36,10 @@ export class MeetStream {
   readonly googleLogins: GoogleLogins;
   readonly teamsLogins: TeamsLogins;
   readonly zoom: Zoom;
+  /** Zoom apps registered for Zoom RTMS (botless recording). */
+  readonly zoomApps: ZoomApps;
+  /** Self-forwarded Zoom RTMS sessions. */
+  readonly meetingDirectConnect: MeetingDirectConnect;
   readonly storage: Storage;
 
   constructor(options: ClientOptions = {}) {
@@ -46,6 +51,8 @@ export class MeetStream {
     this.googleLogins = new GoogleLogins(this.http);
     this.teamsLogins = new TeamsLogins(this.http);
     this.zoom = new Zoom(this.http);
+    this.zoomApps = new ZoomApps(this.http);
+    this.meetingDirectConnect = new MeetingDirectConnect(this.http);
     this.storage = new Storage(this.http);
   }
 }
@@ -70,6 +77,7 @@ export {
 } from './errors.js';
 
 export { verifyWebhookSignature, parseWebhook, isTerminal, stopReason, describeStop } from './webhooks.js';
+export { rtmsSignature } from './resources/zoom-rtms.js';
 
 export type {
   VideoLayout,
@@ -91,4 +99,20 @@ export type {
   MiaTranscriberConfig,
   WebhookEvent,
   WebhookPayload,
+  ZoomAppKind,
+  ZoomAppRtmsSettings,
+  CreateZoomAppParams,
+  ZoomApp,
+  ZoomAppList,
+  ZoomRtmsStream,
+  CreateMeetingDirectConnectParams,
+  MeetingDirectConnectSession,
+  MeetingDirectConnectStatus,
+  MeetingDirectConnectStatusCode,
+  MeetingDirectConnectStatusChange,
+  MeetingDirectConnectRecording,
+  MeetingDirectConnectTranscript,
+  MeetingDirectConnectLinks,
+  MediaShortcut,
+  MediaShortcuts,
 } from './types.js';

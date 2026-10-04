@@ -169,6 +169,12 @@ export interface Bot {
   transcript_id?: string | null;
   meeting_url?: string;
   status?: string;
+  /**
+   * Meeting platform, when the API reports it. Zoom RTMS sessions (see
+   * `meetstream.meetingDirectConnect`) report `'ZoomRTMS'`, and their
+   * `meeting_url` is a synthetic `zoom-rtms://` value, not a joinable link.
+   */
+  platform?: 'ZoomRTMS' | (string & {});
   [k: string]: unknown;
 }
 
@@ -185,6 +191,189 @@ export type BotStatus =
 export type StopReason =
   | 'bot.stopped' | 'bot.kicked' | 'bot.notallowed' | 'bot.denied' | 'bot.failed'
   | (string & {});
+
+/* ------------------------------------------------------------ zoom rtms */
+
+export type ZoomAppKind = 'user_level' | 'account_level';
+
+/**
+ * Defaults for Zoom RTMS sessions that MeetStream starts from a registered
+ * Zoom app. The API rejects unknown keys with 400; `callback_url` must be https.
+ */
+export interface ZoomAppRtmsSettings {
+  /** Defaults to `true`. `false` pauses RTMS for the app. */
+  enabled?: boolean;
+  /** 720p active-speaker MP4 plus screen-share MP4s. */
+  video_required?: boolean;
+  /** Lists screen shares in `get_recording_streams`. Needs `video_required`. */
+  video_separate_streams?: boolean;
+  /** Per-session webhook (https). */
+  callback_url?: string;
+  bot_name?: string;
+  custom_attributes?: Record<string, string>;
+  recording_config?: RecordingConfig;
+  live_transcription_required?: { webhook_url: string; [k: string]: unknown };
+  live_audio_required?: { websocket_url: string; [k: string]: unknown };
+  live_video_required?: { websocket_url: string; [k: string]: unknown };
+  automatic_leave?: AutomaticLeaveConfig;
+}
+
+export interface CreateZoomAppParams {
+  client_id: string;
+  /** Write-only. Never returned. */
+  client_secret: string;
+  /**
+   * The Zoom app's Event Subscription **Secret Token**. Optional on the API but
+   * required in practice for RTMS: Zoom's webhooks are verified with it. Write-only.
+   */
+  webhook_secret?: string;
+  label?: string;
+  /** Defaults to `user_level`. */
+  kind?: ZoomAppKind;
+  rtms?: ZoomAppRtmsSettings;
+}
+
+/** A Zoom app registered with MeetStream. `client_secret` and `webhook_secret` are never returned. */
+export interface ZoomApp {
+  zoom_oauth_app_id: string;
+  label: string;
+  client_id: string;
+  kind: ZoomAppKind;
+  /**
+   * Paste this into the Zoom app's Event Subscription endpoint URL. Zoom
+   * validates it, then sends `meeting.rtms_started` here.
+   */
+  webhook_url: string | null;
+  rtms: ZoomAppRtmsSettings;
+  is_legacy: boolean;
+  created_at: string | null;
+  updated_at: string | null;
+  [k: string]: unknown;
+}
+
+export interface ZoomAppList {
+  apps: ZoomApp[];
+  count: number;
+  [k: string]: unknown;
+}
+
+/** The `zoom_rtms` block, from Zoom's `meeting.rtms_started` payload plus `rtmsSignature(...)`. */
+export interface ZoomRtmsStream {
+  meeting_uuid: string;
+  rtms_stream_id: string;
+  /** Zoom's comma-separated string, or an array. wss on `*.zoom.us` / `*.zoomgov.com`. */
+  server_urls: string | string[];
+  /** `rtmsSignature(clientId, clientSecret, meeting_uuid, rtms_stream_id)`. */
+  signature: string;
+}
+
+/**
+ * Body for `meetingDirectConnect.create`. Bot-only fields (`meeting_link`,
+ * `join_at`, `agent_config_id`, `audio_separate_streams`,
+ * `recording_config.video_layout` and similar) are rejected with 400.
+ */
+export interface CreateMeetingDirectConnectParams {
+  zoom_rtms: ZoomRtmsStream;
+  bot_name?: string;
+  callback_url?: string;
+  custom_attributes?: Record<string, string>;
+  recording_config?: RecordingConfig;
+  live_transcription_required?: { webhook_url: string; [k: string]: unknown };
+  live_audio_required?: { websocket_url: string; [k: string]: unknown };
+  live_video_required?: { websocket_url: string; [k: string]: unknown };
+  /** Defaults to `false` for RTMS sessions. */
+  video_required?: boolean;
+  /** Needs `video_required`. */
+  video_separate_streams?: boolean;
+  automatic_leave?: AutomaticLeaveConfig;
+}
+
+export type MeetingDirectConnectStatusCode =
+  | 'joining' | 'in_meeting' | 'leaving' | 'stopped' | 'processing' | 'done' | 'fatal'
+  | (string & {});
+
+export interface MeetingDirectConnectStatus {
+  code: MeetingDirectConnectStatusCode;
+  bot_status?: BotStatus;
+  message?: string | null;
+  updated_at?: string;
+  [k: string]: unknown;
+}
+
+export interface MeetingDirectConnectStatusChange {
+  code: string;
+  bot_status?: BotStatus;
+  message?: string | null;
+  created_at?: string;
+  [k: string]: unknown;
+}
+
+export interface MediaShortcut {
+  status: { code: string; [k: string]: unknown };
+  data?: { download_url?: string; format?: string; provider?: string; [k: string]: unknown } | null;
+  [k: string]: unknown;
+}
+
+export interface MediaShortcuts {
+  audio_mixed?: MediaShortcut;
+  transcript?: MediaShortcut;
+  participant_events?: MediaShortcut;
+  /** Only when the session was created with `video_required`. */
+  video_mixed?: MediaShortcut;
+  [k: string]: unknown;
+}
+
+export interface MeetingDirectConnectRecording {
+  id: string;
+  started_at?: string | null;
+  completed_at?: string | null;
+  media_shortcuts: MediaShortcuts;
+  [k: string]: unknown;
+}
+
+export interface MeetingDirectConnectTranscript {
+  id: string;
+  provider?: string;
+  status?: { code: string; [k: string]: unknown };
+  get_transcript_path?: string;
+  [k: string]: unknown;
+}
+
+export interface MeetingDirectConnectLinks {
+  bot?: string;
+  status?: string;
+  audio?: string;
+  video?: string;
+  recording_streams?: string;
+  speaker_timeline?: string;
+  participants?: string;
+  leave?: string;
+  [k: string]: unknown;
+}
+
+/**
+ * A Zoom RTMS session. `create` returns the identity fields plus
+ * `transcript_id` and `meeting_url`; `get` adds `status_changes`,
+ * `custom_attributes`, `recordings`, `transcripts` and `links`.
+ */
+export interface MeetingDirectConnectSession {
+  id: string;
+  /** Same as `id`: the session is a bot, readable through `meetstream.bots`. */
+  bot_id: string;
+  platform: 'ZoomRTMS' | (string & {});
+  status: MeetingDirectConnectStatus;
+  zoom_rtms: { meeting_uuid: string; rtms_stream_id: string; [k: string]: unknown };
+  created_at?: string;
+  transcript_id?: string | null;
+  /** Synthetic `zoom-rtms://` value. Never render it as a link. */
+  meeting_url?: string;
+  status_changes?: MeetingDirectConnectStatusChange[];
+  custom_attributes?: Record<string, string>;
+  recordings?: MeetingDirectConnectRecording[];
+  transcripts?: MeetingDirectConnectTranscript[];
+  links?: MeetingDirectConnectLinks;
+  [k: string]: unknown;
+}
 
 /* ----------------------------------------------------------- transcripts */
 

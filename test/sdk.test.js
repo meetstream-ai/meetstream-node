@@ -20,6 +20,7 @@ import {
   isTerminal,
   stopReason,
   describeStop,
+  rtmsSignature,
 } from '../dist/esm/index.js';
 
 /** Build a fetch stub that records calls and replays queued responses. */
@@ -248,6 +249,86 @@ test('bots.create passes a teams sign-in block through unchanged', async () => {
   const teams = { login_required: true, teams_login_domain: 'bots.acme.com', sign_in_email: 'bot1@bots.acme.com', strict_email: false };
   await ms.bots.create({ meeting_link: 'https://teams.microsoft.com/l/meetup-join/x', teams });
   assert.deepEqual(JSON.parse(calls[0].init.body).teams, teams);
+});
+
+/* ------------------------------------------------------------ zoom rtms */
+
+const RTMS_SETTINGS = {
+  enabled: true,
+  video_required: true,
+  callback_url: 'https://customer.example/meetstream',
+  recording_config: { transcript: { provider: { meeting_captions: {} } } },
+};
+const ZOOM_RTMS = {
+  meeting_uuid: 'MauI4DCPSd+rqZ3Qcpir1w==',
+  rtms_stream_id: '3f2d5136d6c14c8b8330cf336fde2df2',
+  server_urls: 'wss://zoomsjc144-195-19-81zssgw.sjc.zoom.us:443',
+  signature: 'abc123',
+};
+const MDC_OPTIONS = {
+  bot_name: 'Acme Notes',
+  callback_url: 'https://customer.example/meetstream',
+  custom_attributes: { tenant: 'acme' },
+  recording_config: { transcript: { provider: { meeting_captions: {} } } },
+  live_transcription_required: { webhook_url: 'https://customer.example/live' },
+  live_audio_required: { websocket_url: 'wss://customer.example/audio' },
+  live_video_required: { websocket_url: 'wss://customer.example/video' },
+  video_required: true,
+  video_separate_streams: false,
+  automatic_leave: { in_call_recording_timeout: 14400 },
+};
+
+test('zoomApps methods hit /zoom/oauth/apps, and update sends exactly { rtms }', async () => {
+  const { ms, calls } = client({ body: {} });
+  const created = {
+    client_id: 'cid', client_secret: 'csecret', webhook_secret: 'whsecret',
+    label: 'Acme RTMS', kind: 'user_level', rtms: RTMS_SETTINGS,
+  };
+  await ms.zoomApps.list();
+  await ms.zoomApps.create(created);
+  await ms.zoomApps.get('zoa_1');
+  await ms.zoomApps.update('zoa_1', { enabled: false });
+  await ms.zoomApps.delete('zoa_1');
+  assert.deepEqual(calls.map(req), [
+    { method: 'GET', path: '/zoom/oauth/apps', query: {}, body: undefined },
+    { method: 'POST', path: '/zoom/oauth/apps', query: {}, body: created },
+    { method: 'GET', path: '/zoom/oauth/apps/zoa_1', query: {}, body: undefined },
+    { method: 'PATCH', path: '/zoom/oauth/apps/zoa_1', query: {}, body: { rtms: { enabled: false } } },
+    { method: 'DELETE', path: '/zoom/oauth/apps/zoa_1', query: {}, body: undefined },
+  ]);
+});
+
+test('meetingDirectConnect create, get and leave hit /meeting_direct_connect', async () => {
+  const { ms, calls } = client({ status: 201, body: { id: 's1', bot_id: 's1', platform: 'ZoomRTMS' } });
+  const session = await ms.meetingDirectConnect.create({ zoom_rtms: ZOOM_RTMS, ...MDC_OPTIONS });
+  await ms.meetingDirectConnect.create({ zoom_rtms: ZOOM_RTMS });
+  await ms.meetingDirectConnect.get('s1');
+  await ms.meetingDirectConnect.leave('s1');
+  assert.equal(session.platform, 'ZoomRTMS');
+  assert.deepEqual(calls.map(req), [
+    { method: 'POST', path: '/meeting_direct_connect', query: {}, body: { zoom_rtms: ZOOM_RTMS, ...MDC_OPTIONS } },
+    { method: 'POST', path: '/meeting_direct_connect', query: {}, body: { zoom_rtms: ZOOM_RTMS } },
+    { method: 'GET', path: '/meeting_direct_connect/s1', query: {}, body: undefined },
+    { method: 'POST', path: '/meeting_direct_connect/s1/leave', query: {}, body: undefined },
+  ]);
+});
+
+test('meetingDirectConnect.create surfaces the existing session id on 409', async () => {
+  const { ms } = client({ status: 409, body: { message: 'Session already active', id: 's1' } });
+  await assert.rejects(ms.meetingDirectConnect.create({ zoom_rtms: ZOOM_RTMS }), (err) => {
+    assert.ok(err instanceof ConflictError);
+    assert.equal(err.body.id, 's1');
+    return true;
+  });
+});
+
+test('rtmsSignature is lowercase hex HMAC-SHA256 of "client_id,meeting_uuid,rtms_stream_id"', () => {
+  const args = ['test-client-id', 'test-client-secret', 'MauI4DCPSd+rqZ3Qcpir1w==', '3f2d5136d6c14c8b8330cf336fde2df2'];
+  const expected = createHmac('sha256', 'test-client-secret')
+    .update('test-client-id,MauI4DCPSd+rqZ3Qcpir1w==,3f2d5136d6c14c8b8330cf336fde2df2', 'utf8')
+    .digest('hex');
+  assert.equal(rtmsSignature(...args), expected);
+  assert.equal(rtmsSignature(...args), '7b5951df1a896226935d30f708ac8b62c33e58e19b90609feb41a80380b6f55d');
 });
 
 /* ------------------------------------------------------------- webhooks */
