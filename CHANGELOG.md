@@ -2,6 +2,18 @@
 
 All notable changes to `@meetstream/sdk`.
 
+## 1.5.1 (2026-12-03)
+
+### Added
+
+- Anonymous usage telemetry (PostHog), **off by default**. Turn it on with `MEETSTREAM_TELEMETRY=1` (or `true` / `on`) or `new MeetStream({ telemetry: true })`; `DO_NOT_TRACK=1` always turns it off. When on, the first call of each resource method in a process sends one `sdk_request` event with only `sdk`, `sdk_version`, `runtime_version`, `os`, `method`, `status_class` and `$lib`, and an anonymous `distinct_id`. No bodies, URLs, ids, keys, meeting links, transcripts or headers. Sent with the global `fetch`, never awaited, 2 second timeout, never throws. No new dependency. When off, resources are not wrapped and nothing changes.
+- `USER_AGENT` and `VERSION` exports.
+
+### Changed
+
+- The `User-Agent` header is now `@meetstream/sdk/<version> node/<node version> (<platform>)` instead of `@meetstream/sdk`. A caller's `User-Agent` (in `defaultHeaders` or per call, any letter case) still replaces it.
+- The version is read from `package.json`: `npm run build` writes `src/version.ts` with `scripts/gen-version.mjs`.
+
 ## 1.5.0 (2026-11-27)
 
 ### Added

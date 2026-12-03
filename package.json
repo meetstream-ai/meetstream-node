@@ -1,6 +1,6 @@
 {
   "name": "@meetstream/sdk",
-  "version": "1.5.0",
+  "version": "1.5.1",
   "description": "Official MeetStream SDK for TypeScript and JavaScript: send AI meeting bots into Zoom, Google Meet and Microsoft Teams. Record, transcribe, summarize and stream meetings, and run MIA voice agents.",
   "license": "MIT",
   "author": "MeetStream.ai <hello@meetstream.ai>",
@@ -53,7 +53,7 @@
     "CHANGELOG.md"
   ],
   "scripts": {
-    "build": "npm run clean && npm run build:esm && npm run build:cjs",
+    "build": "npm run clean && node scripts/gen-version.mjs && npm run build:esm && npm run build:cjs",
     "clean": "rm -rf dist",
     "build:esm": "tsc -p tsconfig.json",
     "build:cjs": "tsc -p tsconfig.cjs.json && node scripts/cjs-fixup.mjs",

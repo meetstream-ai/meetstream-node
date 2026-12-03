@@ -1,4 +1,6 @@
-import { HttpClient, type ClientOptions, type RequestOptions, DEFAULT_BASE_URL } from './client.js';
+import { HttpClient, type ClientOptions, type RequestOptions, DEFAULT_BASE_URL, USER_AGENT } from './client.js';
+import { telemetryEnabled, track } from './telemetry.js';
+import { VERSION } from './version.js';
 import { Bots, isSpeakerTimelineDownload } from './resources/bots.js';
 import { Transcripts } from './resources/transcripts.js';
 import { Calendar } from './resources/calendar.js';
@@ -44,22 +46,26 @@ export class MeetStream {
 
   constructor(options: ClientOptions = {}) {
     this.http = new HttpClient(options);
-    this.bots = new Bots(this.http);
-    this.transcripts = new Transcripts(this.http);
-    this.calendar = new Calendar(this.http);
-    this.mia = new Mia(this.http);
-    this.googleLogins = new GoogleLogins(this.http);
-    this.teamsLogins = new TeamsLogins(this.http);
-    this.zoom = new Zoom(this.http);
-    this.storage = new Storage(this.http);
-    this.billing = new Billing(this.http);
-    this.meetingDirectConnect = new MeetingDirectConnect(this.http);
+    // Telemetry is off unless turned on; when off, resources are not wrapped.
+    const t = telemetryEnabled(options.telemetry)
+      ? <R extends object>(r: R, name: string): R => track(r, name)
+      : <R extends object>(r: R): R => r;
+    this.bots = t(new Bots(this.http), 'bots');
+    this.transcripts = t(new Transcripts(this.http), 'transcripts');
+    this.calendar = t(new Calendar(this.http), 'calendar');
+    this.mia = t(new Mia(this.http), 'mia');
+    this.googleLogins = t(new GoogleLogins(this.http), 'googleLogins');
+    this.teamsLogins = t(new TeamsLogins(this.http), 'teamsLogins');
+    this.zoom = t(new Zoom(this.http), 'zoom');
+    this.storage = t(new Storage(this.http), 'storage');
+    this.billing = t(new Billing(this.http), 'billing');
+    this.meetingDirectConnect = t(new MeetingDirectConnect(this.http), 'meetingDirectConnect');
   }
 }
 
 export default MeetStream;
 
-export { HttpClient, DEFAULT_BASE_URL };
+export { HttpClient, DEFAULT_BASE_URL, USER_AGENT, VERSION };
 export type { ClientOptions, RequestOptions };
 
 export {

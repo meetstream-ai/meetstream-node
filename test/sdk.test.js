@@ -993,3 +993,163 @@ test('sendCommand sendmsg passes message and msg through', async () => {
   await ms.bots.sendCommand('b1', { command: 'sendmsg', message: 'hi', msg: 'hi' });
   assert.deepEqual(JSON.parse(calls[0].init.body), { command: 'sendmsg', message: 'hi', msg: 'hi' });
 });
+
+// ---- User-Agent and telemetry (1.5.1) ----
+
+import { readFileSync } from 'node:fs';
+import { platform } from 'node:os';
+import { USER_AGENT, VERSION } from '../dist/esm/index.js';
+import { telemetryConfig, _resetTelemetry, eventProperties, sendEvent } from '../dist/esm/telemetry.js';
+
+const PKG_VERSION = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
+
+test('User-Agent carries the package version, Node version and platform', async () => {
+  assert.equal(VERSION, PKG_VERSION);
+  const expected = `@meetstream/sdk/${PKG_VERSION} node/${process.versions.node} (${platform()})`;
+  assert.equal(USER_AGENT, expected);
+  const { ms, calls } = client({ body: [] });
+  await ms.bots.list();
+  assert.equal(calls[0].init.headers['User-Agent'], expected);
+});
+
+test('a caller-supplied User-Agent still wins, in any letter case', async () => {
+  const a = client({ body: [] }, { defaultHeaders: { 'User-Agent': 'my-app/2' } });
+  await a.ms.bots.list();
+  assert.equal(a.calls[0].init.headers['User-Agent'], 'my-app/2');
+  const b = client({ body: [] });
+  await b.ms.bots.list({ headers: { 'user-agent': 'my-app/3' } });
+  assert.equal(b.calls[0].init.headers['user-agent'], 'my-app/3');
+  assert.equal(b.calls[0].init.headers['User-Agent'], undefined);
+});
+
+/**
+ * Run fn with telemetry env vars set and globalThis.fetch replaced by a
+ * recorder, so no event can leave the machine. Restores everything after.
+ */
+async function withTelemetry(env, fn) {
+  const keys = ['MEETSTREAM_TELEMETRY', 'DO_NOT_TRACK', 'MEETSTREAM_TELEMETRY_TEST'];
+  const saved = Object.fromEntries(keys.map((k) => [k, process.env[k]]));
+  const savedFetch = globalThis.fetch;
+  const events = [];
+  for (const k of keys) delete process.env[k];
+  process.env.MEETSTREAM_TELEMETRY_TEST = '1';
+  Object.assign(process.env, env);
+  globalThis.fetch = async (url, init) => {
+    events.push({ url: url.toString(), body: JSON.parse(init.body) });
+    return new Response('{}', { status: 200 });
+  };
+  _resetTelemetry();
+  try {
+    await fn(events);
+  } finally {
+    globalThis.fetch = savedFetch;
+    for (const k of keys) {
+      if (saved[k] === undefined) delete process.env[k];
+      else process.env[k] = saved[k];
+    }
+    _resetTelemetry();
+  }
+}
+
+const settle = () => new Promise((r) => setTimeout(r, 20));
+
+test('telemetry is off by default: no event is sent', async () => {
+  await withTelemetry({}, async (events) => {
+    const { ms } = client({ body: [] });
+    await ms.bots.list();
+    await settle();
+    assert.equal(events.length, 0);
+  });
+});
+
+test('telemetry stays off inside the test runner without MEETSTREAM_TELEMETRY_TEST', async () => {
+  await withTelemetry({ MEETSTREAM_TELEMETRY: '1' }, async (events) => {
+    delete process.env.MEETSTREAM_TELEMETRY_TEST;
+    const { ms } = client({ body: [] }, { telemetry: true });
+    await ms.bots.list();
+    await settle();
+    assert.equal(events.length, 0);
+  });
+});
+
+for (const value of ['1', 'true', 'on']) {
+  test(`MEETSTREAM_TELEMETRY=${value} turns telemetry on`, async () => {
+    await withTelemetry({ MEETSTREAM_TELEMETRY: value }, async (events) => {
+      const { ms } = client({ body: [] });
+      await ms.bots.list();
+      await settle();
+      assert.equal(events.length, 1);
+      assert.equal(events[0].url, 'https://us.i.posthog.com/capture/');
+      assert.equal(events[0].body.event, 'sdk_request');
+      assert.equal(events[0].body.properties.method, 'bots.list');
+    });
+  });
+}
+
+test('the telemetry option turns telemetry on', async () => {
+  await withTelemetry({}, async (events) => {
+    const { ms } = client({ body: { bot_id: 'b1' } }, { telemetry: true });
+    await ms.bots.create({ meeting_link: 'https://meet.google.com/abc-defg-hij' });
+    await settle();
+    assert.equal(events.length, 1);
+    assert.equal(events[0].body.properties.method, 'bots.create');
+    assert.equal(events[0].body.properties.status_class, '2xx');
+  });
+});
+
+test('DO_NOT_TRACK wins over the env var and the option', async () => {
+  await withTelemetry({ MEETSTREAM_TELEMETRY: '1', DO_NOT_TRACK: '1' }, async (events) => {
+    const { ms } = client({ body: [] }, { telemetry: true });
+    await ms.bots.list();
+    await settle();
+    assert.equal(events.length, 0);
+  });
+});
+
+test('telemetry sends only the allowed properties, never ids, links or keys', async () => {
+  await withTelemetry({}, async (events) => {
+    const { ms } = client({ status: 404, body: { message: 'nope' } }, { telemetry: true });
+    await assert.rejects(ms.bots.detail('bot_secret_123'), NotFoundError);
+    await settle();
+    assert.equal(events.length, 1);
+    const { body } = events[0];
+    assert.deepEqual(Object.keys(body).sort(), ['api_key', 'distinct_id', 'event', 'properties']);
+    assert.match(body.distinct_id, /^anon_[0-9a-f]{16}$/);
+    assert.deepEqual(Object.keys(body.properties).sort(),
+      ['$lib', 'method', 'os', 'runtime_version', 'sdk', 'sdk_version', 'status_class']);
+    assert.deepEqual(body.properties, eventProperties('bots.detail', '4xx'));
+    assert.equal(body.properties.sdk, 'node');
+    assert.equal(body.properties.sdk_version, PKG_VERSION);
+    const raw = JSON.stringify(body);
+    assert.ok(!raw.includes('bot_secret_123'));
+    assert.ok(!raw.includes('ms_test'));
+  });
+});
+
+test('telemetry sends at most one event per method per process', async () => {
+  await withTelemetry({}, async (events) => {
+    const { ms } = client({ body: [] }, { telemetry: true });
+    await ms.bots.list();
+    await ms.bots.list();
+    await ms.bots.status('b1');
+    const other = client({ body: [] }, { telemetry: true }).ms;
+    await other.bots.list();
+    await settle();
+    assert.deepEqual(events.map((e) => e.body.properties.method).sort(), ['bots.list', 'bots.status']);
+  });
+});
+
+test('a failing telemetry endpoint never throws or breaks the call', async () => {
+  await withTelemetry({}, async () => {
+    globalThis.fetch = async () => { throw new Error('network down'); };
+    const { ms } = client({ body: [] }, { telemetry: true });
+    assert.deepEqual(await ms.bots.list(), []);
+    await settle();
+    globalThis.fetch = () => { throw new Error('sync failure'); };
+    assert.doesNotThrow(() => sendEvent('bots.get', '2xx'));
+    const saved = telemetryConfig.endpoint;
+    telemetryConfig.endpoint = 'not a url';
+    try { assert.doesNotThrow(() => sendEvent('bots.get', '2xx')); } finally { telemetryConfig.endpoint = saved; }
+    await settle();
+  });
+});
