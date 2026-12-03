@@ -446,6 +446,7 @@ const meetstream = new MeetStream({
   maxRetries: 2,          // 429, 5xx and in-progress 409, exponential backoff, honours Retry-After
   defaultHeaders: {},
   fetch: customFetch,     // testing, proxies, instrumentation
+  telemetry: false,       // anonymous usage telemetry, off by default (see Telemetry)
 });
 ```
 
@@ -455,12 +456,34 @@ A `Retry-After` longer than 60 seconds (for example a pay-as-you-go hourly creat
 |---|---|
 | `MEETSTREAM_API_KEY` | Your key. Required unless passed explicitly |
 | `MEETSTREAM_API_URL` | Override the API base |
+| `MEETSTREAM_TELEMETRY` | `1` turns on anonymous telemetry (off by default) |
+| `DO_NOT_TRACK` | `1` turns telemetry off, always |
 
 Anything not yet wrapped is reachable through the raw transport:
 
 ```ts
 await meetstream.http.get('/some/new/endpoint');
 ```
+
+## Telemetry
+
+Telemetry is **off by default**. The SDK sends nothing beyond your own API calls unless you turn it on.
+
+Turn it on with either:
+
+```sh
+export MEETSTREAM_TELEMETRY=1   # or true / on
+```
+
+```ts
+const meetstream = new MeetStream({ telemetry: true });
+```
+
+`DO_NOT_TRACK=1` always turns it off, even with the option or the variable set.
+
+When it is on, the SDK sends one anonymous `sdk_request` event to PostHog (`https://us.i.posthog.com/capture/`) the first time each resource method is called in a process. The event has only these properties: `sdk` (`node`), `sdk_version`, `runtime_version` (the Node version), `os` (for example `linux`), `method` (for example `bots.create`), `status_class` (`2xx`, `4xx` or `5xx`) and `$lib`. The `distinct_id` is a hash of the host name, user name and home directory. It never sends request or response bodies, URLs, ids, API keys, meeting links, transcripts or headers. The send is never awaited, times out after 2 seconds and never throws, so it does not slow or break your API calls.
+
+Every request also sends `User-Agent: @meetstream/sdk/<version> node/<node version> (<platform>)`. Set `User-Agent` in `defaultHeaders` or per call to replace it.
 
 ## What's new in 1.4.0
 

@@ -1,4 +1,7 @@
+import { platform } from 'node:os';
+
 import { ConnectionError, MeetStreamError, TimeoutError, errorForStatus } from './errors.js';
+import { VERSION } from './version.js';
 
 export interface ClientOptions {
   /**
@@ -21,6 +24,12 @@ export interface ClientOptions {
   defaultHeaders?: Record<string, string>;
   /** Swap in a custom fetch (testing, proxies, instrumentation). */
   fetch?: typeof globalThis.fetch;
+  /**
+   * Anonymous usage telemetry. Off by default. `true` turns it on, as does
+   * `MEETSTREAM_TELEMETRY=1`. `DO_NOT_TRACK=1` always turns it off. See the
+   * README's Telemetry section for exactly what is sent.
+   */
+  telemetry?: boolean;
 }
 
 export interface RequestOptions {
@@ -43,6 +52,9 @@ export interface RequestOptions {
 }
 
 export const DEFAULT_BASE_URL = 'https://api.meetstream.ai/api/v1';
+
+/** `@meetstream/sdk/<version> node/<node version> (<platform>)`. */
+export const USER_AGENT = `@meetstream/sdk/${VERSION} node/${process.versions?.node ?? 'unknown'} (${platform()})`;
 
 const RETRYABLE = new Set([408, 429, 500, 502, 503, 504]);
 
@@ -159,10 +171,14 @@ export class HttpClient {
     const headers: Record<string, string> = {
       Authorization: `Token ${this.apiKey}`,
       Accept: 'application/json',
-      'User-Agent': '@meetstream/sdk',
+      'User-Agent': USER_AGENT,
       ...this.defaultHeaders,
       ...opts.headers,
     };
+    // A caller's user-agent in any letter case replaces the default.
+    if (Object.keys(headers).some((k) => k !== 'User-Agent' && k.toLowerCase() === 'user-agent')) {
+      delete headers['User-Agent'];
+    }
     if (opts.idempotencyKey) headers['Idempotency-Key'] = opts.idempotencyKey;
     if (opts.body !== undefined) headers['Content-Type'] = 'application/json';
 
