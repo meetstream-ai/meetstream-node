@@ -1089,7 +1089,7 @@ for (const value of ['1', 'true', 'on']) {
 test('the telemetry option turns telemetry on', async () => {
   await withTelemetry({}, async (events) => {
     const { ms } = client({ body: { bot_id: 'b1' } }, { telemetry: true });
-    await ms.bots.create({ meeting_link: 'https://meet.google.com/abc-defg-hij' });
+    await ms.bots.create({ meeting_link: 'https://meet.google.com/qhv-rnzw-ktp' });
     await settle();
     assert.equal(events.length, 1);
     assert.equal(events[0].body.properties.method, 'bots.create');
