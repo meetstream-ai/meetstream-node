@@ -45,7 +45,7 @@ const meetstream = new MeetStream(); // reads MEETSTREAM_API_KEY
 
 // 1. Send the bot. Only meeting_link is required.
 const bot = await meetstream.bots.create({
-  meeting_link: 'https://meet.google.com/abc-defg-hij',
+  meeting_link: 'https://meet.google.com/qhv-rnzw-ktp',
   bot_name: 'Notetaker',
   callback_url: `https://you.example.com/webhook?token=${process.env.MEETSTREAM_WEBHOOK_SECRET}`, // 2. lifecycle webhooks (unsigned: check the token)
   recording_config: { transcript: { provider: { meetstream: { language: 'auto' } } } }, // no provider key needed
@@ -61,7 +61,7 @@ const people = await meetstream.bots.participants(bot.bot_id);
 
 ```ts
 await meetstream.bots.create({
-  meeting_link: 'https://zoom.us/j/123456789',
+  meeting_link: 'https://zoom.us/j/95028437166',
   recording_config: { transcript: { provider: { meetstream_streaming: { transcription_mode: 'sentence' } } } },
   live_transcription_required: { webhook_url: 'https://you.example.com/live' },
 });
@@ -78,7 +78,7 @@ The bot opens two WebSockets to your server: live meeting audio comes in on `liv
 
 ```ts
 await meetstream.bots.create({
-  meeting_link: 'https://meet.google.com/abc-defg-hij',
+  meeting_link: 'https://meet.google.com/qhv-rnzw-ktp',
   bot_name: 'Assistant',
   live_audio_required: { websocket_url: 'wss://your-tunnel.example.com/bridge/audio' },  // audio in
   socket_connection_url: { websocket_url: 'wss://your-tunnel.example.com/bridge' },      // audio, chat, images out
