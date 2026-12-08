@@ -785,19 +785,58 @@ test('billing.balance returns null balance_usd for an invoice account', async ()
   assert.equal(bal.balance_usd, null);
 });
 
-/* ------------------------------------- 1.4.0: Meeting Direct Connect */
+/* ------------------------------------------------- 1.6.0: Zoom RTMS */
 
-test('meetingDirectConnect create, get and leave use the direct connect routes', async () => {
-  const { ms, calls } = client({ body: { bot_id: 'r1' } });
-  await ms.meetingDirectConnect.create({ zoom_rtms: { meeting_uuid: 'u', rtms_stream_id: 's', server_urls: 'wss://x', signature: 'sig' } });
-  await ms.meetingDirectConnect.get('r1');
-  await ms.meetingDirectConnect.leave('r1');
-  assert.equal(calls[0].init.method, 'POST');
-  assert.match(calls[0].url, /\/api\/v1\/meeting_direct_connect$/);
-  assert.equal(calls[1].init.method, 'GET');
-  assert.match(calls[1].url, /\/api\/v1\/meeting_direct_connect\/r1$/);
-  assert.equal(calls[2].init.method, 'POST');
-  assert.match(calls[2].url, /\/api\/v1\/meeting_direct_connect\/r1\/leave$/);
+const RTMS = { zoom_rtms: { meeting_uuid: 'u', rtms_stream_id: 's', server_urls: 'wss://x', signature: 'sig' } };
+
+test('zoomRtms create, get and leave use the /zoom_rtms routes and do not warn', async () => {
+  const warnings = [];
+  const onWarning = (w) => warnings.push(w);
+  process.on('warning', onWarning);
+  try {
+    const { ms, calls } = client({ body: { bot_id: 'r/1', platform: 'ZoomRTMS' } });
+    const session = await ms.zoomRtms.create(RTMS);
+    assert.deepEqual(session, { bot_id: 'r/1', platform: 'ZoomRTMS' });
+    await ms.zoomRtms.get('r/1');
+    await ms.zoomRtms.leave('r/1');
+    await new Promise((r) => setImmediate(r));
+    assert.equal(calls[0].init.method, 'POST');
+    assert.match(calls[0].url, /\/api\/v1\/zoom_rtms$/);
+    assert.deepEqual(JSON.parse(calls[0].init.body), RTMS);
+    assert.equal(calls[1].init.method, 'GET');
+    assert.match(calls[1].url, /\/api\/v1\/zoom_rtms\/r%2F1$/);
+    assert.equal(calls[2].init.method, 'POST');
+    assert.match(calls[2].url, /\/api\/v1\/zoom_rtms\/r%2F1\/leave$/);
+    assert.equal(warnings.length, 0);
+  } finally {
+    process.off('warning', onWarning);
+  }
+});
+
+test('meetingDirectConnect is a deprecated alias: calls /zoom_rtms and warns once', async () => {
+  const warnings = [];
+  const onWarning = (w) => { if (w.code === 'MEETSTREAM_MEETING_DIRECT_CONNECT') warnings.push(w); };
+  process.on('warning', onWarning);
+  try {
+    const { ms, calls } = client({ body: { bot_id: 'r1' } });
+    assert.equal(Object.getPrototypeOf(ms.meetingDirectConnect.constructor), ms.zoomRtms.constructor);
+    await ms.meetingDirectConnect.create(RTMS);
+    await ms.meetingDirectConnect.get('r1');
+    await ms.meetingDirectConnect.leave('r1');
+    await new Promise((r) => setImmediate(r));
+    assert.deepEqual(calls.map(req).map(({ method, path }) => ({ method, path })), [
+      { method: 'POST', path: '/zoom_rtms' },
+      { method: 'GET', path: '/zoom_rtms/r1' },
+      { method: 'POST', path: '/zoom_rtms/r1/leave' },
+    ]);
+    assert.ok(calls.every((c) => new URL(c.url).pathname.startsWith('/api/v1/zoom_rtms')));
+    assert.deepEqual(JSON.parse(calls[0].init.body), RTMS);
+    assert.equal(warnings.length, 1);
+    assert.equal(warnings[0].name, 'DeprecationWarning');
+    assert.match(warnings[0].message, /use zoomRtms instead/);
+  } finally {
+    process.off('warning', onWarning);
+  }
 });
 
 test('billing.balance maps a 404 to BalanceUnavailableError with the billing page, and does not retry', async () => {

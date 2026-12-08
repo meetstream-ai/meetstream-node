@@ -2,6 +2,17 @@
 
 All notable changes to `@meetstream/sdk`.
 
+## 1.6.0 (2026-12-08)
+
+### Added
+
+- `zoomRtms.create`, `get` and `leave`: the Zoom RTMS connection, on `POST /api/v1/zoom_rtms`, `GET /api/v1/zoom_rtms/{bot_id}` and `POST /api/v1/zoom_rtms/{bot_id}/leave`. The request body is unchanged (`zoom_rtms` block plus session options). Same surface as `meetstream-sdk` 1.6.0 (`zoom_rtms`).
+- `ZoomRtmsStream`, `ZoomRtmsStartParams` and `ZoomRtmsSession` types.
+
+### Deprecated
+
+- `meetingDirectConnect` (formerly "Meeting Direct Connect"). It is now an alias of `zoomRtms`: it calls the new `/api/v1/zoom_rtms` routes instead of the deprecated `/api/v1/meeting_direct_connect` routes, and emits one `DeprecationWarning` per process (code `MEETSTREAM_MEETING_DIRECT_CONNECT`; `console.warn` where `process.emitWarning` is not available). It carries a JSDoc `@deprecated` tag. Same methods, arguments and return values, so existing code keeps working. Rename to `zoomRtms`; the alias will be removed in a future major version.
+
 ## 1.5.1 (2026-12-03)
 
 ### Added
@@ -69,7 +80,7 @@ Matches MeetStream API v1.10.0.
 - Agent options: `agent.tools` (`current_time`, `weather_now`, `screen`), `agent.desktop`, `agent.chat_input`, `agent.quiet_actions`, `agent.speak_only_when_asked`, `agent.custom_functions`. `transcriber.language` is documented (unset, `multi` or `auto` = automatic detection). New `MiaVoiceConfig` type.
 - `TranscriptFailedError`: a `422` from `get_transcript` carries `status`, `transcriptStatus`, `transcriptId` and `reason`. It is not retried, and `transcripts.waitFor` stops at once.
 - `billing.balance()` for `GET /billing/balance` (`customer_type`, `balance_usd`, `currency`). Available when the endpoint is on for the account; a `404` raises `BalanceUnavailableError` (with `billingUrl`), not retried.
-- `meetingDirectConnect.create`, `get` and `leave` (Zoom Meeting Direct Connect), as in the Python SDK.
+- `meetingDirectConnect.create`, `get` and `leave` (Zoom RTMS connection; renamed to `zoomRtms` in 1.6.0), as in the Python SDK.
 
 ### Changed
 
