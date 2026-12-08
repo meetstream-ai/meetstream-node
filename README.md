@@ -303,13 +303,21 @@ Top up at [app.meetstream.ai/billing](https://app.meetstream.ai/billing). A crea
 </details>
 
 <details>
-<summary><b>Zoom Meeting Direct Connect</b> - record Zoom with no bot in the meeting</summary>
+<summary><b>Zoom RTMS connection</b> - record Zoom with no bot in the meeting</summary>
 
 ```ts
-const session = await meetstream.meetingDirectConnect.create({ zoom_rtms: { meeting_uuid, rtms_stream_id, server_urls, signature } });
-await meetstream.meetingDirectConnect.get(botId);
-await meetstream.meetingDirectConnect.leave(botId);
+import type { ZoomRtmsStartParams, ZoomRtmsSession } from '@meetstream/sdk';
+
+// From Zoom's meeting.rtms_started webhook, through your own Zoom app
+const params: ZoomRtmsStartParams = { zoom_rtms: { meeting_uuid, rtms_stream_id, server_urls, signature } };
+const session = (await meetstream.zoomRtms.create(params)) as ZoomRtmsSession;
+await meetstream.zoomRtms.get(session.bot_id!);
+await meetstream.zoomRtms.leave(session.bot_id!);
 ```
+
+`zoomRtms` calls `/api/v1/zoom_rtms`. A session is a bot with `platform: "ZoomRTMS"`, so `bots.*` and `transcripts.*` reads work with its `bot_id`; it is receive-only, so commands, chat and images answer 400 with code `unsupported_on_zoom_rtms`.
+
+`meetstream.meetingDirectConnect` (formerly "Meeting Direct Connect") is a deprecated alias of `meetstream.zoomRtms`. It calls the same `/api/v1/zoom_rtms` routes and emits one `DeprecationWarning` per process. Rename it to `zoomRtms` in your code; the alias will be removed in a future major version.
 
 </details>
 
@@ -485,6 +493,10 @@ When it is on, the SDK sends one anonymous `sdk_request` event to PostHog (`http
 
 Every request also sends `User-Agent: @meetstream/sdk/<version> node/<node version> (<platform>)`. Set `User-Agent` in `defaultHeaders` or per call to replace it.
 
+## What's new in 1.6.0
+
+- **Zoom RTMS connection:** `zoomRtms.create`, `get`, `leave` on `/api/v1/zoom_rtms`, with `ZoomRtmsStream`, `ZoomRtmsStartParams` and `ZoomRtmsSession` types. `meetingDirectConnect` is now a deprecated alias that calls the same routes.
+
 ## What's new in 1.4.0
 
 - **Agents API:** `mia.get`, `mia.checkLocalAgent`, `mia.updateLive` (with `wait_for_ack`), typed responses.
@@ -493,7 +505,7 @@ Every request also sends `User-Agent: @meetstream/sdk/<version> node/<node versi
 - **API v1.10.0 agent options:** `agent.tools` (`screen`), `agent.chat_input`, `agent.quiet_actions`, `agent.speak_only_when_asked`, `agent.desktop`, and `transcriber.language`.
 - **Failed transcripts:** a `422` from `get_transcript` is a `TranscriptFailedError` with `status`, `transcriptStatus` and `reason`.
 - **Billing:** `billing.balance()` for `GET /billing/balance`, available when the endpoint is on for your account; a `404` is a `BalanceUnavailableError` that points to the billing page.
-- **Zoom Meeting Direct Connect:** `meetingDirectConnect.create`, `get`, `leave`.
+- **Zoom RTMS connection:** `meetingDirectConnect.create`, `get`, `leave` (renamed to `zoomRtms` in 1.6.0).
 
 Full history: [CHANGELOG.md](CHANGELOG.md).
 

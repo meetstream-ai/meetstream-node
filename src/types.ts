@@ -1054,3 +1054,58 @@ export interface CustomFunctionCall {
   };
   args: Record<string, unknown>;
 }
+
+/* ------------------------------------------------------------ Zoom RTMS */
+
+/**
+ * The `zoom_rtms` block of `zoomRtms.create()`. `meeting_uuid`,
+ * `rtms_stream_id` and `server_urls` come from Zoom's `meeting.rtms_started`
+ * webhook. `signature` is the lowercase hex HMAC-SHA256 of
+ * `"{client_id},{meeting_uuid},{rtms_stream_id}"` keyed by your Zoom app's
+ * client secret, computed on your server.
+ */
+export type ZoomRtmsStream = {
+  meeting_uuid: string;
+  rtms_stream_id: string;
+  server_urls: string | string[];
+  signature: string;
+};
+
+/**
+ * Body of `POST /zoom_rtms` (`zoomRtms.create()`). Bot-only fields
+ * (`meeting_link` and similar) are rejected with 400.
+ */
+export type ZoomRtmsStartParams = {
+  zoom_rtms: ZoomRtmsStream;
+  bot_name?: string;
+  callback_url?: string;
+  custom_attributes?: Record<string, unknown>;
+  recording_config?: Record<string, unknown>;
+  live_transcription_required?: Record<string, unknown>;
+  live_audio_required?: Record<string, unknown>;
+  live_video_required?: Record<string, unknown>;
+  video_required?: boolean;
+  video_separate_streams?: boolean;
+  audio_separate_streams?: boolean;
+  audio_separate_mp3?: boolean;
+  /** Only `in_call_recording_timeout` (600 to 18000 seconds). */
+  automatic_leave?: { in_call_recording_timeout?: number };
+};
+
+/**
+ * A Zoom RTMS session (`zoomRtms.create()` and `zoomRtms.get()`).
+ * `platform` is `"ZoomRTMS"`. `links.leave` is the leave path.
+ */
+export type ZoomRtmsSession = {
+  id?: string;
+  bot_id?: string;
+  platform?: string;
+  status?: Record<string, unknown>;
+  status_changes?: Record<string, unknown>[];
+  recordings?: Record<string, unknown>[];
+  zoom_rtms?: Record<string, unknown>;
+  transcript_id?: string;
+  created_at?: string;
+  links?: { leave?: string; [k: string]: unknown };
+  [k: string]: unknown;
+};

@@ -1,34 +1,42 @@
-import type { HttpClient, RequestOptions } from '../client.js';
+import type { RequestOptions } from '../client.js';
+import { ZoomRtms } from './zoom-rtms.js';
+
+let renameWarned = false;
+
+/** Emit the `meetingDirectConnect` rename warning once per process. */
+function warnRenamed(): void {
+  if (renameWarned) return;
+  renameWarned = true;
+  const message = 'meetingDirectConnect is deprecated and will be removed in a future major version; '
+    + 'use zoomRtms instead (same methods, calls /api/v1/zoom_rtms).';
+  const proc = (globalThis as { process?: { emitWarning?: (msg: string, opts: { type: string; code: string }) => void } }).process;
+  if (proc && typeof proc.emitWarning === 'function') {
+    proc.emitWarning(message, { type: 'DeprecationWarning', code: 'MEETSTREAM_MEETING_DIRECT_CONNECT' });
+  } else {
+    console.warn(`DeprecationWarning: ${message}`);
+  }
+}
 
 /**
- * Zoom Meeting Direct Connect: record a Zoom meeting with no bot in it.
- *
- * Zoom streams the meeting to MeetStream through your own Zoom app (Zoom's
- * Realtime Media Streams). A session is a normal bot with
- * `platform: "ZoomRTMS"`, so every `bots.*` and `transcripts.*` read works
- * with its `bot_id`. Sessions are receive-only: commands, chat, images, raise
- * hand and voice agents answer 400.
- *
- * Docs: https://docs.meetstream.ai/guides/app-integrations/zoom-meeting-direct-connect
+ * @deprecated Renamed to {@link ZoomRtms} (`meetstream.zoomRtms`) in 1.6.0.
+ * Calls the same `/zoom_rtms` routes and warns once per process.
  */
-export class MeetingDirectConnect {
-  constructor(private readonly http: HttpClient) {}
-
-  /**
-   * Start a session from Zoom's `meeting.rtms_started` webhook. `params`
-   * needs `zoom_rtms` (`meeting_uuid`, `rtms_stream_id`, `server_urls` and
-   * your `signature`). Your Zoom client secret stays on your server.
-   */
-  create(params: Record<string, unknown>, opts: RequestOptions = {}): Promise<unknown> {
-    return this.http.post('/meeting_direct_connect', params, opts);
+export class MeetingDirectConnect extends ZoomRtms {
+  /** @deprecated Use `meetstream.zoomRtms.create()`. */
+  override create(params: Record<string, unknown>, opts: RequestOptions = {}): Promise<unknown> {
+    warnRenamed();
+    return super.create(params, opts);
   }
 
-  get(botId: string, opts: RequestOptions = {}): Promise<unknown> {
-    return this.http.get(`/meeting_direct_connect/${encodeURIComponent(botId)}`, opts);
+  /** @deprecated Use `meetstream.zoomRtms.get()`. */
+  override get(botId: string, opts: RequestOptions = {}): Promise<unknown> {
+    warnRenamed();
+    return super.get(botId, opts);
   }
 
-  /** Stop recording the session. Post-call processing then runs as usual. */
-  leave(botId: string, opts: RequestOptions = {}): Promise<unknown> {
-    return this.http.post(`/meeting_direct_connect/${encodeURIComponent(botId)}/leave`, {}, opts);
+  /** @deprecated Use `meetstream.zoomRtms.leave()`. */
+  override leave(botId: string, opts: RequestOptions = {}): Promise<unknown> {
+    warnRenamed();
+    return super.leave(botId, opts);
   }
 }

@@ -7,6 +7,7 @@ import { Calendar } from './resources/calendar.js';
 import { Mia } from './resources/mia.js';
 import { GoogleLogins, TeamsLogins, Zoom, Storage } from './resources/integrations.js';
 import { Billing } from './resources/billing.js';
+import { ZoomRtms } from './resources/zoom-rtms.js';
 import { MeetingDirectConnect } from './resources/meeting-direct-connect.js';
 
 /**
@@ -42,6 +43,12 @@ export class MeetStream {
   readonly zoom: Zoom;
   readonly storage: Storage;
   readonly billing: Billing;
+  /** Zoom RTMS connection: record a Zoom meeting with no bot in it (`/zoom_rtms`). */
+  readonly zoomRtms: ZoomRtms;
+  /**
+   * @deprecated Renamed to `zoomRtms` in 1.6.0. Same methods, calls the same
+   * `/zoom_rtms` routes, and warns once per process.
+   */
   readonly meetingDirectConnect: MeetingDirectConnect;
 
   constructor(options: ClientOptions = {}) {
@@ -59,6 +66,7 @@ export class MeetStream {
     this.zoom = t(new Zoom(this.http), 'zoom');
     this.storage = t(new Storage(this.http), 'storage');
     this.billing = t(new Billing(this.http), 'billing');
+    this.zoomRtms = t(new ZoomRtms(this.http), 'zoomRtms');
     this.meetingDirectConnect = t(new MeetingDirectConnect(this.http), 'meetingDirectConnect');
   }
 }
@@ -164,6 +172,9 @@ export type {
   LiveCaptionPayload,
   CustomFunction,
   CustomFunctionCall,
+  ZoomRtmsStream,
+  ZoomRtmsStartParams,
+  ZoomRtmsSession,
   MiaModelConfig,
   MiaAgentConfig,
   MiaTranscriberConfig,
