@@ -1,5 +1,5 @@
 import { HttpClient, type ClientOptions, type RequestOptions, DEFAULT_BASE_URL, USER_AGENT } from './client.js';
-import { telemetryEnabled, track } from './telemetry.js';
+import { newTraceId, telemetryEnabled, track } from './telemetry.js';
 import { VERSION } from './version.js';
 import { Bots, isSpeakerTimelineDownload } from './resources/bots.js';
 import { Transcripts } from './resources/transcripts.js';
@@ -54,8 +54,9 @@ export class MeetStream {
   constructor(options: ClientOptions = {}) {
     this.http = new HttpClient(options);
     // Telemetry is off unless turned on; when off, resources are not wrapped.
-    const t = telemetryEnabled(options.telemetry)
-      ? <R extends object>(r: R, name: string): R => track(r, name)
+    const traceId = telemetryEnabled(options.telemetry) ? newTraceId() : '';
+    const t = traceId
+      ? <R extends object>(r: R, name: string): R => track(r, name, traceId)
       : <R extends object>(r: R): R => r;
     this.bots = t(new Bots(this.http), 'bots');
     this.transcripts = t(new Transcripts(this.http), 'transcripts');
