@@ -1,6 +1,7 @@
 import { platform } from 'node:os';
 
 import { ConnectionError, MeetStreamError, TimeoutError, errorForStatus } from './errors.js';
+import { noteStatus } from './telemetry.js';
 import { VERSION } from './version.js';
 
 export interface ClientOptions {
@@ -199,6 +200,7 @@ export class HttpClient {
           body: opts.body === undefined ? undefined : JSON.stringify(opts.body),
           signal: controller.signal,
         });
+        noteStatus(res.status); // no-op unless a telemetry-tracked call is running
 
         const raw = await res.text();
         let parsed: unknown = undefined;

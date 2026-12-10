@@ -1155,8 +1155,14 @@ test('telemetry sends only the allowed properties, never ids, links or keys', as
     assert.deepEqual(Object.keys(body).sort(), ['api_key', 'distinct_id', 'event', 'properties']);
     assert.match(body.distinct_id, /^anon_[0-9a-f]{16}$/);
     assert.deepEqual(Object.keys(body.properties).sort(),
-      ['$lib', 'method', 'os', 'runtime_version', 'sdk', 'sdk_version', 'status_class']);
-    assert.deepEqual(body.properties, eventProperties('bots.detail', '4xx'));
+      ['$lib', 'duration_ms', 'error_type', 'http_status', 'method', 'ok', 'os', 'runtime_version', 'sdk',
+        'sdk_version', 'status_class', 'trace_id']);
+    const { duration_ms, trace_id, ...rest } = body.properties;
+    const { duration_ms: _d, trace_id: _t, ...expected } =
+      eventProperties('bots.detail', '4xx', { ok: false, errorType: 'not_found', httpStatus: 404 });
+    assert.deepEqual(rest, expected);
+    assert.ok(Number.isInteger(duration_ms) && duration_ms >= 0);
+    assert.match(trace_id, /^[0-9a-f]{16}$/);
     assert.equal(body.properties.sdk, 'node');
     assert.equal(body.properties.sdk_version, PKG_VERSION);
     const raw = JSON.stringify(body);
@@ -1191,4 +1197,178 @@ test('a failing telemetry endpoint never throws or breaks the call', async () =>
     try { assert.doesNotThrow(() => sendEvent('bots.get', '2xx')); } finally { telemetryConfig.endpoint = saved; }
     await settle();
   });
+});
+
+// ---- Allow-listed values and trace fields (MS-2675) ----
+
+import { KNOWN_METHODS, ERROR_TYPES } from '../dist/esm/telemetry.js';
+
+const PROPERTY_KEYS = new Set(['$lib', 'sdk', 'sdk_version', 'runtime_version', 'os', 'method', 'status_class',
+  'ok', 'error_type', 'duration_ms', 'trace_id', 'http_status']);
+const FORBIDDEN = ['ms_test', 'bot_secret_123', 'meet.google.com', 'qhv-rnzw-ktp', 'nope', '://', 'Token '];
+
+function assertAllowListed(p) {
+  for (const k of Object.keys(p)) assert.ok(PROPERTY_KEYS.has(k), `unexpected key ${k}`);
+  assert.equal(p.$lib, 'meetstream-sdk-node');
+  assert.equal(p.sdk, 'node');
+  assert.equal(p.sdk_version, PKG_VERSION);
+  assert.equal(p.runtime_version, process.versions.node);
+  assert.equal(p.os, platform());
+  assert.ok(KNOWN_METHODS.has(p.method) || p.method === 'other', p.method);
+  assert.ok(['2xx', '3xx', '4xx', '5xx', 'network', 'timeout', 'unknown'].includes(p.status_class), p.status_class);
+  assert.equal(typeof p.ok, 'boolean');
+  assert.ok(Number.isInteger(p.duration_ms) && p.duration_ms >= 0);
+  if (p.ok) assert.equal(p.error_type, '');
+  else assert.ok(ERROR_TYPES.has(p.error_type), p.error_type);
+  assert.ok(p.trace_id === '' || /^[0-9a-f]{16}$/.test(p.trace_id));
+  if ('http_status' in p) assert.ok(Number.isInteger(p.http_status) && p.http_status >= 100 && p.http_status <= 599);
+}
+
+function assertNoContent(body) {
+  const raw = JSON.stringify(body);
+  for (const needle of FORBIDDEN) assert.ok(!raw.includes(needle), needle);
+}
+
+function failingClient(error, opts = {}) {
+  const fetchImpl = async () => { throw error; };
+  return new MeetStream({ apiKey: 'ms_test', fetch: fetchImpl, maxRetries: 0, ...opts });
+}
+
+test('a successful call sends the trace fields with the real HTTP status', async () => {
+  await withTelemetry({}, async (events) => {
+    const { ms } = client({ status: 201, body: { bot_id: 'bot_secret_123' } }, { telemetry: true });
+    await ms.bots.create({ meeting_link: 'https://meet.google.com/qhv-rnzw-ktp' });
+    await settle();
+    assert.equal(events.length, 1);
+    const p = events[0].body.properties;
+    assertAllowListed(p);
+    assert.deepEqual(new Set(Object.keys(p)), PROPERTY_KEYS);
+    assert.equal(p.method, 'bots.create');
+    assert.equal(p.status_class, '2xx');
+    assert.equal(p.ok, true);
+    assert.equal(p.error_type, '');
+    assert.equal(p.http_status, 201);
+    assert.match(p.trace_id, /^[0-9a-f]{16}$/);
+    assertNoContent(events[0].body);
+  });
+});
+
+for (const [status, cls, errorType] of [
+  [400, '4xx', 'validation'], [401, '4xx', 'auth'], [403, '4xx', 'auth'], [404, '4xx', 'not_found'],
+  [422, '4xx', 'validation'], [429, '4xx', 'rate_limited'], [500, '5xx', 'server'], [503, '5xx', 'server'],
+]) {
+  test(`an HTTP ${status} failure sends ${cls} / ${errorType}`, async () => {
+    await withTelemetry({}, async (events) => {
+      const { ms } = client({ status, body: { message: 'nope', detail: 'nope' } }, { telemetry: true });
+      await assert.rejects(ms.bots.detail('bot_secret_123'), MeetStreamError);
+      await settle();
+      assert.equal(events.length, 1);
+      const p = events[0].body.properties;
+      assertAllowListed(p);
+      assert.equal(p.method, 'bots.detail');
+      assert.equal(p.status_class, cls);
+      assert.equal(p.ok, false);
+      assert.equal(p.error_type, errorType);
+      assert.equal(p.http_status, status);
+      assertNoContent(events[0].body);
+    });
+  });
+}
+
+for (const [label, error, cls] of [
+  ['network', new TypeError('fetch failed: https://api.meetstream.ai nope'), 'network'],
+  ['timeout', Object.assign(new Error('nope'), { name: 'AbortError' }), 'timeout'],
+]) {
+  test(`a ${label} failure sends ${cls} with no http_status`, async () => {
+    await withTelemetry({}, async (events) => {
+      const ms = failingClient(error, { telemetry: true });
+      await assert.rejects(ms.bots.status('bot_secret_123'), MeetStreamError);
+      await settle();
+      assert.equal(events.length, 1);
+      const p = events[0].body.properties;
+      assertAllowListed(p);
+      assert.equal(p.method, 'bots.status');
+      assert.equal(p.status_class, cls);
+      assert.equal(p.ok, false);
+      assert.equal(p.error_type, cls);
+      assert.ok(!('http_status' in p));
+      assertNoContent(events[0].body);
+    });
+  });
+}
+
+test('trace_id is the same within a client and differs between clients', async () => {
+  await withTelemetry({}, async (events) => {
+    const a = client({ body: [] }, { telemetry: true }).ms;
+    await a.bots.list();
+    await a.transcripts.get('t1');
+    const b = client({ body: [] }, { telemetry: true }).ms;
+    await b.mia.list();
+    await settle();
+    const ids = events.map((e) => e.body.properties.trace_id);
+    assert.equal(ids.length, 3);
+    assert.equal(ids[0], ids[1]);
+    assert.notEqual(ids[0], ids[2]);
+  });
+});
+
+const FUZZ = [
+  '/tmp/pp-fuzz', '%n', '%s%s%s', 'A'.repeat(5000), '-1', 'https://example.invalid/x', 'test', 'bots.create ',
+  'BOTS.CREATE', 'bots.create\u0000', '', '../../etc/passwd', "'; DROP TABLE x;--",
+  -1, 0, Infinity, NaN, true, null, undefined, ['bots.create'], { a: 1 }, 404.5,
+];
+
+test('fuzz-like values never reach the event properties', () => {
+  for (const v of FUZZ) {
+    const p = eventProperties(v, v, { ok: v, durationMs: v, errorType: v, httpStatus: v, traceId: v });
+    assertAllowListed(p);
+    assert.equal(p.method, 'other');
+    assert.equal(p.status_class, 'unknown');
+    assert.equal(p.trace_id, '');
+    assert.ok(!('http_status' in p));
+    JSON.stringify(p);
+  }
+});
+
+test('a fuzzed sendEvent posts only allow-listed values', async () => {
+  await withTelemetry({}, async (events) => {
+    for (const v of FUZZ.slice(0, 13)) {
+      sendEvent(v, v, { ok: v, durationMs: v, errorType: v, httpStatus: v, traceId: v });
+    }
+    await settle();
+    assert.equal(events.length, 13);
+    for (const e of events) {
+      assertAllowListed(e.body.properties);
+      assert.equal(e.body.properties.method, 'other');
+      const raw = JSON.stringify(e.body);
+      for (const needle of ['pp-fuzz', '%n', 'AAAA', 'example.invalid', 'passwd', 'DROP']) assert.ok(!raw.includes(needle));
+    }
+  });
+});
+
+test('property keys never become the method name', async () => {
+  await withTelemetry({}, async (events) => {
+    const { ms } = client({ body: [] }, { telemetry: true });
+    // The old proxy built "bots.<key>" from whatever function-valued key was read.
+    ms.bots['/tmp/pp-fuzz'] = async () => 1;
+    await ms.bots['/tmp/pp-fuzz']();
+    await ms.bots.list();
+    await settle();
+    assert.deepEqual(events.map((e) => e.body.properties.method).sort(), ['bots.list', 'other']);
+  });
+});
+
+test('KNOWN_METHODS matches the public methods of every resource', () => {
+  const ms = new MeetStream({ apiKey: 'ms_test' });
+  const found = new Set();
+  for (const [name, resource] of Object.entries(ms)) {
+    if (name === 'http') continue;
+    for (let p = Object.getPrototypeOf(resource); p && p !== Object.prototype; p = Object.getPrototypeOf(p)) {
+      for (const k of Object.getOwnPropertyNames(p)) {
+        if (k !== 'constructor' && typeof resource[k] === 'function') found.add(`${name}.${k}`);
+      }
+    }
+  }
+  found.delete('bots.poll'); // TypeScript-private helper, not part of the API
+  assert.deepEqual([...found].sort(), [...KNOWN_METHODS].sort());
 });
