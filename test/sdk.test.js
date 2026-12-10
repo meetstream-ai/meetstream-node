@@ -1038,7 +1038,7 @@ test('sendCommand sendmsg passes message and msg through', async () => {
 import { readFileSync } from 'node:fs';
 import { platform } from 'node:os';
 import { USER_AGENT, VERSION } from '../dist/esm/index.js';
-import { telemetryConfig, _resetTelemetry, eventProperties, sendEvent } from '../dist/esm/telemetry.js';
+import { telemetryConfig, _resetTelemetry, eventProperties, sendEvent, telemetryEnabled } from '../dist/esm/telemetry.js';
 
 const PKG_VERSION = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
 
@@ -1331,7 +1331,7 @@ test('fuzz-like values never reach the event properties', () => {
 });
 
 test('a fuzzed sendEvent posts only allow-listed values', async () => {
-  await withTelemetry({}, async (events) => {
+  await withTelemetry({ MEETSTREAM_TELEMETRY: '1' }, async (events) => {
     for (const v of FUZZ.slice(0, 13)) {
       sendEvent(v, v, { ok: v, durationMs: v, errorType: v, httpStatus: v, traceId: v });
     }
@@ -1372,3 +1372,59 @@ test('KNOWN_METHODS matches the public methods of every resource', () => {
   found.delete('bots.poll'); // TypeScript-private helper, not part of the API
   assert.deepEqual([...found].sort(), [...KNOWN_METHODS].sort());
 });
+
+// ---- sendEvent sends nothing unless telemetry is on (1.6.2) ----
+// A tool once imported the Python SDK and called its sender directly with
+// made-up values; 34 junk events reached the production project. The Node
+// sender had the same gap.
+
+test('sendEvent without opt-in posts nothing', async () => {
+  await withTelemetry({}, async (events) => {
+    for (const v of FUZZ.slice(0, 13)) {
+      sendEvent(v, v, { ok: v, durationMs: v, errorType: v, httpStatus: v, traceId: v });
+    }
+    sendEvent('bots.create', '2xx');
+    await settle();
+    assert.equal(events.length, 0);
+  });
+});
+
+test('sendEvent posts after a client opts in, or with the env var', async () => {
+  await withTelemetry({}, async (events) => {
+    client({ body: [] }, { telemetry: true });
+    sendEvent('bots.create', '2xx');
+    await settle();
+    assert.equal(events.length, 1);
+    assert.equal(events[0].body.properties.method, 'bots.create');
+  });
+  await withTelemetry({ MEETSTREAM_TELEMETRY: '1' }, async (events) => {
+    sendEvent('bots.create', '2xx');
+    await settle();
+    assert.equal(events.length, 1);
+  });
+});
+
+test('telemetry stays off in the test runner and in CI without the test flag', async () => {
+  await withTelemetry({ MEETSTREAM_TELEMETRY: '1' }, async (events) => {
+    const saved = { CI: process.env.CI, ctx: process.env.NODE_TEST_CONTEXT };
+    try {
+      process.env.CI = 'true';
+      assert.equal(telemetryEnabled(true), true, 'the test flag allows it');
+      delete process.env.MEETSTREAM_TELEMETRY_TEST;
+      delete process.env.NODE_TEST_CONTEXT;
+      assert.equal(telemetryEnabled(true), false, 'CI alone turns it off');
+      sendEvent('bots.create', '2xx');
+      await settle();
+      assert.equal(events.length, 0);
+      delete process.env.CI;
+      assert.equal(telemetryEnabled(true), true);
+      process.env.NODE_TEST_CONTEXT = 'child';
+      assert.equal(telemetryEnabled(true), false, 'the Node test runner turns it off');
+    } finally {
+      for (const [k, name] of [['CI', 'CI'], ['ctx', 'NODE_TEST_CONTEXT']]) {
+        if (saved[k] === undefined) delete process.env[name]; else process.env[name] = saved[k];
+      }
+    }
+  });
+});
+

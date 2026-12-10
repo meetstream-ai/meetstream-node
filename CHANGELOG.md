@@ -2,7 +2,12 @@
 
 All notable changes to `@meetstream/sdk`.
 
-## Unreleased
+## 1.6.2 (2026-12-11)
+
+### Fixed
+
+- `sendEvent()` in the telemetry module sent an event whenever it was called, even with telemetry off. It now sends nothing unless telemetry is on (`MEETSTREAM_TELEMETRY=1` or a client built with `telemetry: true`). The same gap in the Python SDK let a tool put 34 junk `sdk_request` events in our analytics. No API call was ever affected.
+- Telemetry stays off when `CI` is set, as it already did under the Node test runner, even when turned on. Set `MEETSTREAM_TELEMETRY_TEST=1` to test the sender itself.
 
 ### Changed
 

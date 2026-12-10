@@ -28,6 +28,8 @@ export const TELEMETRY_KEY = 'phc_oFCXdmvQVdgxSwQoCG2GCwupkmt3UqGovj4feMp5ZuCq';
 export const telemetryConfig = { endpoint: 'https://us.i.posthog.com/capture/', timeoutMs: 2000 };
 
 const sent = new Set<string>();
+/** True once a client was built with telemetry on (the `telemetry` option). */
+let optedIn = false;
 
 /**
  * The SDK's own resource methods. `method` is always one of these as
@@ -85,7 +87,9 @@ function truthy(v: string | undefined, values: string[]): boolean {
 export function telemetryEnabled(option?: boolean): boolean {
   const env = typeof process !== 'undefined' ? process.env : {};
   if (truthy(env['DO_NOT_TRACK'], ['1', 'true', 'yes', 'on'])) return false;
-  if (env['NODE_TEST_CONTEXT'] && !env['MEETSTREAM_TELEMETRY_TEST']) return false;
+  // Off under the Node test runner and in CI, so test runs never send events.
+  if (!env['MEETSTREAM_TELEMETRY_TEST']
+    && (env['NODE_TEST_CONTEXT'] || truthy(env['CI'], ['1', 'true', 'yes', 'on']))) return false;
   return option === true || truthy(env['MEETSTREAM_TELEMETRY'], ['1', 'true', 'on']);
 }
 
@@ -188,6 +192,9 @@ export function eventProperties(method: unknown, status: unknown, trace: TraceFi
 /** Send one event without waiting for it. Never throws. */
 export function sendEvent(method: unknown, status: unknown, trace: TraceFields = {}): void {
   try {
+    // Nothing is sent unless telemetry is on: the environment variable, or a
+    // client built with `telemetry: true`. A direct call does not turn it on.
+    if (!telemetryEnabled(optedIn || undefined)) return;
     const f = globalThis.fetch;
     if (!f) return;
     const body = JSON.stringify({
@@ -231,6 +238,7 @@ function record(method: string, started: number, store: { status?: number }, err
  * API call itself is never delayed.
  */
 export function track<T extends object>(resource: T, name: string, traceId = ''): T {
+  optedIn = true;
   return new Proxy(resource, {
     get(target, prop, receiver) {
       const value = Reflect.get(target, prop, receiver);
@@ -259,4 +267,5 @@ export function track<T extends object>(resource: T, name: string, traceId = '')
 /** Test helper: forget which methods were already sent. */
 export function _resetTelemetry(): void {
   sent.clear();
+  optedIn = false;
 }
