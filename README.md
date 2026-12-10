@@ -317,7 +317,7 @@ await meetstream.zoomRtms.leave(session.bot_id!);
 
 `zoomRtms` calls `/api/v1/zoom_rtms`. A session is a bot with `platform: "ZoomRTMS"`, so `bots.*` and `transcripts.*` reads work with its `bot_id`; it is receive-only, so commands, chat and images answer 400 with code `unsupported_on_zoom_rtms`.
 
-`meetstream.meetingDirectConnect` (formerly "Meeting Direct Connect") is a deprecated alias of `meetstream.zoomRtms`. It calls the same `/api/v1/zoom_rtms` routes and emits one `DeprecationWarning` per process. Rename it to `zoomRtms` in your code; the alias will be removed in a future major version.
+`meetstream.meetingDirectConnect` is a deprecated alias of `meetstream.zoomRtms`. It calls the same `/api/v1/zoom_rtms` routes and emits one `DeprecationWarning` per process. Rename it to `zoomRtms` in your code; the alias will be removed in a future major version.
 
 </details>
 

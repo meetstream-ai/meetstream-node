@@ -2,6 +2,12 @@
 
 All notable changes to `@meetstream/sdk`.
 
+## 1.6.1 (2026-12-11)
+
+### Changed
+
+- README and changelog wording only. No code change.
+
 ## 1.6.0 (2026-12-08)
 
 ### Added
@@ -11,7 +17,7 @@ All notable changes to `@meetstream/sdk`.
 
 ### Deprecated
 
-- `meetingDirectConnect` (formerly "Meeting Direct Connect"). It is now an alias of `zoomRtms`: it calls the new `/api/v1/zoom_rtms` routes instead of the deprecated `/api/v1/meeting_direct_connect` routes, and emits one `DeprecationWarning` per process (code `MEETSTREAM_MEETING_DIRECT_CONNECT`; `console.warn` where `process.emitWarning` is not available). It carries a JSDoc `@deprecated` tag. Same methods, arguments and return values, so existing code keeps working. Rename to `zoomRtms`; the alias will be removed in a future major version.
+- `meetingDirectConnect`. It is now an alias of `zoomRtms`: it calls the new `/api/v1/zoom_rtms` routes instead of the deprecated `/api/v1/meeting_direct_connect` routes, and emits one `DeprecationWarning` per process (code `MEETSTREAM_MEETING_DIRECT_CONNECT`; `console.warn` where `process.emitWarning` is not available). It carries a JSDoc `@deprecated` tag. Same methods, arguments and return values, so existing code keeps working. Rename to `zoomRtms`; the alias will be removed in a future major version.
 
 ## 1.5.1 (2026-12-03)
 
